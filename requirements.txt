@@ -1,0 +1,9 @@
+numpy
+pandas
+lightgbm
+scikit-learn
+networkx
+fastapi
+uvicorn[standard]
+sqlalchemy
+joblib

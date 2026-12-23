@@ -34,13 +34,15 @@ app = FastAPI(
 # CORS CONFIGURATION
 # --------------------------------------------------
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
+ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
-    "https://YOUR-VERCEL-DOMAIN.vercel.app",
-],
+    "https://transit-iq-wheat.vercel.app",
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -203,7 +205,6 @@ def get_demand_trend(db: Session = Depends(get_db)):
         "daily_demand": daily_demand
     }
 
-
 # --------------------------------------------------
 # DEMAND FORECAST ENDPOINT
 # --------------------------------------------------
@@ -211,7 +212,6 @@ def get_demand_trend(db: Session = Depends(get_db)):
 @app.get("/api/forecast")
 def get_demand_forecast(db: Session = Depends(get_db)):
 
-    # Generate predictions
     forecast = predict_next_hour()
 
     forecast_date = datetime.strptime(
@@ -221,7 +221,6 @@ def get_demand_forecast(db: Session = Depends(get_db)):
 
     forecast_hour = forecast["forecast_hour"]
 
-    # Save or update each route's forecast
     for item in forecast["predictions"]:
 
         existing_forecast = db.query(
@@ -237,7 +236,6 @@ def get_demand_forecast(db: Session = Depends(get_db)):
             existing_forecast.predicted_demand = (
                 item["predicted_demand"]
             )
-
             existing_forecast.model_name = "LightGBM"
 
         else:
@@ -252,7 +250,6 @@ def get_demand_forecast(db: Session = Depends(get_db)):
 
             db.add(new_forecast)
 
-    # Commit all route forecasts together
     db.commit()
 
     return {
@@ -260,16 +257,13 @@ def get_demand_forecast(db: Session = Depends(get_db)):
         "database_saved": True
     }
 
-
 # --------------------------------------------------
 # FLEET OPTIMIZATION ENDPOINT
 # --------------------------------------------------
 
-
 @app.get("/api/fleet/optimize")
 def get_fleet_optimization(db: Session = Depends(get_db)):
 
-    # Generate and save the latest demand forecasts
     prediction_data = predict_next_hour()
 
     forecast_date = datetime.strptime(
@@ -279,7 +273,6 @@ def get_fleet_optimization(db: Session = Depends(get_db)):
 
     forecast_hour = prediction_data["forecast_hour"]
 
-    # Retrieve or create forecast records
     forecast_records = {}
 
     for item in prediction_data["predictions"]:
@@ -314,10 +307,8 @@ def get_fleet_optimization(db: Session = Depends(get_db)):
 
     db.flush()
 
-    # Run the existing fleet optimization algorithm
     optimization = optimize_fleet(prediction_data)
 
-    # Save route-wise fleet allocations
     for item in optimization["route_allocations"]:
 
         forecast_record = forecast_records[item["route_id"]]
@@ -328,6 +319,13 @@ def get_fleet_optimization(db: Session = Depends(get_db)):
             db_models.FleetAllocation.forecast_id == forecast_record.id
         ).first()
 
+        coverage = (
+            item["passengers_served"] /
+            item["predicted_demand"] * 100
+            if item["predicted_demand"] > 0
+            else 100
+        )
+
         if allocation:
 
             allocation.buses_allocated = item["buses_allocated"]
@@ -335,6 +333,7 @@ def get_fleet_optimization(db: Session = Depends(get_db)):
             allocation.allocated_capacity = item["capacity"]
             allocation.passengers_served = item["passengers_served"]
             allocation.unmet_demand = item["unmet_demand"]
+            allocation.coverage_percentage = coverage
 
         else:
 
@@ -345,12 +344,7 @@ def get_fleet_optimization(db: Session = Depends(get_db)):
                 allocated_capacity=item["capacity"],
                 passengers_served=item["passengers_served"],
                 unmet_demand=item["unmet_demand"],
-                coverage_percentage=(
-                    item["passengers_served"] /
-                    item["predicted_demand"] * 100
-                    if item["predicted_demand"] > 0
-                    else 100
-                )
+                coverage_percentage=coverage
             )
 
             db.add(allocation)
@@ -361,7 +355,6 @@ def get_fleet_optimization(db: Session = Depends(get_db)):
         **optimization,
         "database_saved": True
     }
-
 
 # --------------------------------------------------
 # TRANSPORT NETWORK ENDPOINT
